@@ -1,5 +1,9 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import examArchive from "./data/examArchive.json";
+
+const STORAGE_KEY = "ib-math-ai-hl-progress";
+const LEGACY_REFERENCE_YEAR = "2021";
+const LEGACY_REFERENCE_SESSION = "May";
 
 const topicData = [
   {
@@ -206,12 +210,40 @@ const patterns = [
 export default function StudyPlan() {
   const [activeTab, setActiveTab] = useState("overview");
   const [expandedTopic, setExpandedTopic] = useState(null);
-  const [checkedItems, setCheckedItems] = useState({});
+  const [expandedQuestion, setExpandedQuestion] = useState(null);
+  const [highlightedQuestion, setHighlightedQuestion] = useState(null);
+  const [checkedItems, setCheckedItems] = useState(() => {
+    if (typeof window === "undefined") {
+      return {};
+    }
+    try {
+      return JSON.parse(window.localStorage.getItem(STORAGE_KEY) || "{}");
+    } catch {
+      return {};
+    }
+  });
   const [selectedYear, setSelectedYear] = useState("all");
 
   const toggleCheck = (key) => {
     setCheckedItems((prev) => ({ ...prev, [key]: !prev[key] }));
   };
+
+  useEffect(() => {
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(checkedItems));
+  }, [checkedItems]);
+
+  useEffect(() => {
+    if (activeTab !== "archive" || !expandedQuestion) {
+      return;
+    }
+
+    const element = document.getElementById(`question-${expandedQuestion}`);
+    if (!element) {
+      return;
+    }
+
+    element.scrollIntoView({ behavior: "smooth", block: "center" });
+  }, [activeTab, expandedQuestion, selectedYear]);
 
   const completedCount = Object.values(checkedItems).filter(Boolean).length;
   const totalTasks = weekPlan.reduce((acc, w) => acc + w.focus.length, 0);
@@ -221,6 +253,46 @@ export default function StudyPlan() {
       ? examArchive.papers
       : examArchive.papers.filter((paper) => paper.year === selectedYear);
   const totalArchiveQuestions = examArchive.papers.reduce((acc, paper) => acc + paper.questionCount, 0);
+  const totalSubtopics = topicData.reduce((acc, topic) => acc + topic.subtopics.length, 0);
+  const completedTopics = topicData.filter((topic) => checkedItems[`topic-${topic.id}`]).length;
+  const completedSubtopics = topicData.reduce(
+    (acc, topic) => acc + topic.subtopics.filter((sub, index) => checkedItems[`subtopic-${topic.id}-${index}`]).length,
+    0
+  );
+  const completedArchiveQuestions = examArchive.papers.reduce(
+    (acc, paper) => acc + paper.questions.filter((question) => checkedItems[`question-${question.id}`]).length,
+    0
+  );
+
+  const jumpToPaperReference = (reference) => {
+    const match = reference.match(/^P(\d)\s+(TZ\d)\s+Q(\d+)$/i);
+    if (!match) {
+      return;
+    }
+
+    const [, paperNumber, tz, questionNumber] = match;
+    const targetPaper = examArchive.papers.find(
+      (paper) =>
+        paper.year === LEGACY_REFERENCE_YEAR &&
+        paper.session === LEGACY_REFERENCE_SESSION &&
+        paper.paper === paperNumber &&
+        paper.tz.toUpperCase() === tz.toUpperCase()
+    );
+
+    if (!targetPaper) {
+      return;
+    }
+
+    const targetQuestion = targetPaper.questions.find((question) => question.number === Number(questionNumber));
+    if (!targetQuestion) {
+      return;
+    }
+
+    setSelectedYear(targetPaper.year);
+    setActiveTab("archive");
+    setExpandedQuestion(targetQuestion.id);
+    setHighlightedQuestion(targetQuestion.id);
+  };
 
   return (
     <div style={{ fontFamily: "'Crimson Pro', Georgia, serif", background: "#0f0f0f", color: "#e8e4df", minHeight: "100vh", padding: "0" }}>
@@ -248,6 +320,9 @@ export default function StudyPlan() {
         .archive-stat { background: #1a1a1a; border: 1px solid #2a2a2a; border-radius: 8px; padding: 18px; }
         .filter-btn { background: none; border: 1px solid #333; color: #999; border-radius: 999px; padding: 8px 12px; cursor: pointer; font-size: 12px; transition: all 0.2s; }
         .filter-btn.active { border-color: #f59e0b; color: #f59e0b; background: #f59e0b11; }
+        .text-btn { background: none; border: none; color: #f59e0b; padding: 0; cursor: pointer; font: inherit; }
+        .paper-link { background: #222; border: 1px solid transparent; color: #aaa; border-radius: 3px; cursor: pointer; }
+        .paper-link:hover { border-color: #f59e0b66; color: #f59e0b; }
       `}</style>
 
       {/* Header */}
@@ -298,20 +373,40 @@ export default function StudyPlan() {
         {activeTab === "overview" && (
           <div>
             <p style={{ color: "#888", fontSize: 14, marginBottom: 20 }}>
-              9 topic areas ranked by exam frequency. Click any topic to see subtopics, exact paper references, and study tips.
+              9 topic areas ranked by exam frequency. Click any topic to see subtopics, exact paper references, study tips, and mark items complete as you go.
             </p>
+            <div className="archive-grid" style={{ marginBottom: 20 }}>
+              <div className="archive-stat">
+                <div className="mono" style={{ fontSize: 11, color: "#888", marginBottom: 6 }}>TOPICS DONE</div>
+                <div style={{ fontSize: 28, fontWeight: 600 }}>{completedTopics}/{topicData.length}</div>
+              </div>
+              <div className="archive-stat">
+                <div className="mono" style={{ fontSize: 11, color: "#888", marginBottom: 6 }}>SUBTOPICS DONE</div>
+                <div style={{ fontSize: 28, fontWeight: 600 }}>{completedSubtopics}/{totalSubtopics}</div>
+              </div>
+            </div>
             <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
               {topicData.map((topic) => (
                 <div key={topic.id}>
                   <div
                     className="topic-card"
-                    onClick={() => setExpandedTopic(expandedTopic === topic.id ? null : topic.id)}
                     style={{ borderLeftColor: topic.color, borderLeftWidth: 3 }}
                   >
                     <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 8 }}>
-                      <div>
+                      <div style={{ display: "flex", gap: 12, alignItems: "flex-start", flex: 1 }}>
+                        <button
+                          className={`check-btn ${checkedItems[`topic-${topic.id}`] ? "checked" : ""}`}
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            toggleCheck(`topic-${topic.id}`);
+                          }}
+                        >
+                          {checkedItems[`topic-${topic.id}`] ? "✓" : ""}
+                        </button>
+                        <div onClick={() => setExpandedTopic(expandedTopic === topic.id ? null : topic.id)} style={{ flex: 1 }}>
                         <h3 style={{ fontSize: 18, fontWeight: 600, marginBottom: 4 }}>{topic.name}</h3>
                         <span className="mono" style={{ fontSize: 11, color: "#888" }}>{topic.frequency}</span>
+                        </div>
                       </div>
                       <div style={{ textAlign: "right" }}>
                         <span
@@ -326,7 +421,7 @@ export default function StudyPlan() {
                         <div className="mono" style={{ fontSize: 11, color: "#666", marginTop: 4 }}>{topic.marks}</div>
                       </div>
                     </div>
-                    <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                    <div onClick={() => setExpandedTopic(expandedTopic === topic.id ? null : topic.id)} style={{ display: "flex", alignItems: "center", gap: 6 }}>
                       <span style={{ fontSize: 12, color: "#666" }}>{topic.subtopics.length} subtopics</span>
                       <span style={{ color: "#555", fontSize: 12 }}>{expandedTopic === topic.id ? "▲" : "▼"}</span>
                     </div>
@@ -337,13 +432,27 @@ export default function StudyPlan() {
                       {topic.subtopics.map((sub, i) => (
                         <div key={i} className="subtopic-row" style={{ borderLeftColor: topic.color }}>
                           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 6 }}>
-                            <span style={{ fontWeight: 600, fontSize: 15 }}>{sub.name}</span>
+                            <div style={{ display: "flex", gap: 10, alignItems: "flex-start" }}>
+                              <button className={`check-btn ${checkedItems[`subtopic-${topic.id}-${i}`] ? "checked" : ""}`} onClick={() => toggleCheck(`subtopic-${topic.id}-${i}`)}>
+                                {checkedItems[`subtopic-${topic.id}-${i}`] ? "✓" : ""}
+                              </button>
+                              <span style={{ fontWeight: 600, fontSize: 15, textDecoration: checkedItems[`subtopic-${topic.id}-${i}`] ? "line-through" : "none", color: checkedItems[`subtopic-${topic.id}-${i}`] ? "#666" : "#e8e4df" }}>
+                                {sub.name}
+                              </span>
+                            </div>
                           </div>
                           <div style={{ display: "flex", flexWrap: "wrap", gap: 4, marginBottom: 8 }}>
                             {sub.papers.map((p, j) => (
-                              <span key={j} className="mono" style={{ fontSize: 10, background: "#222", padding: "2px 6px", borderRadius: 3, color: "#aaa" }}>
+                              <button
+                                key={j}
+                                type="button"
+                                className="mono paper-link"
+                                onClick={() => jumpToPaperReference(p)}
+                                style={{ fontSize: 10, padding: "2px 6px" }}
+                                title="Open this question in Paper Archive"
+                              >
                                 {p}
-                              </span>
+                              </button>
                             ))}
                           </div>
                           <p style={{ fontSize: 13, color: "#999", lineHeight: 1.5 }}>💡 {sub.tips}</p>
@@ -461,6 +570,10 @@ export default function StudyPlan() {
                 <div style={{ fontSize: 28, fontWeight: 600 }}>{totalArchiveQuestions}</div>
               </div>
               <div className="archive-stat">
+                <div className="mono" style={{ fontSize: 11, color: "#888", marginBottom: 6 }}>QUESTIONS DONE</div>
+                <div style={{ fontSize: 28, fontWeight: 600 }}>{completedArchiveQuestions}/{totalArchiveQuestions}</div>
+              </div>
+              <div className="archive-stat">
                 <div className="mono" style={{ fontSize: 11, color: "#888", marginBottom: 6 }}>YEARS COVERED</div>
                 <div style={{ fontSize: 28, fontWeight: 600 }}>{archiveYears[0]}-{archiveYears[archiveYears.length - 1]}</div>
               </div>
@@ -549,15 +662,43 @@ export default function StudyPlan() {
                   </div>
 
                   <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-                    {paper.questions.slice(0, 4).map((question) => (
-                      <div key={`${paper.fileName}-${question.number}`} style={{ background: "#111", borderRadius: 6, padding: "10px 12px", borderLeft: "3px solid #333" }}>
-                        <div style={{ display: "flex", justifyContent: "space-between", gap: 12, marginBottom: 4 }}>
-                          <span style={{ fontWeight: 600, fontSize: 13 }}>Question {question.number}</span>
-                          <span className="mono" style={{ fontSize: 10, color: question.confidence > 1 ? "#f59e0b" : "#666" }}>
-                            {question.topic}
-                          </span>
+                    {paper.questions.map((question) => (
+                      <div
+                        key={question.id}
+                        id={`question-${question.id}`}
+                        style={{
+                          background: highlightedQuestion === question.id ? "#1d1608" : "#111",
+                          borderRadius: 6,
+                          padding: "10px 12px",
+                          borderLeft: `3px solid ${highlightedQuestion === question.id ? "#f59e0b" : "#333"}`,
+                        }}
+                      >
+                        <div style={{ display: "flex", justifyContent: "space-between", gap: 12, marginBottom: 6 }}>
+                          <div style={{ display: "flex", gap: 10, alignItems: "flex-start", flex: 1 }}>
+                            <button className={`check-btn ${checkedItems[`question-${question.id}`] ? "checked" : ""}`} onClick={() => toggleCheck(`question-${question.id}`)}>
+                              {checkedItems[`question-${question.id}`] ? "✓" : ""}
+                            </button>
+                            <div style={{ flex: 1 }}>
+                              <div style={{ display: "flex", justifyContent: "space-between", gap: 12, marginBottom: 4 }}>
+                                <span style={{ fontWeight: 600, fontSize: 13, textDecoration: checkedItems[`question-${question.id}`] ? "line-through" : "none", color: checkedItems[`question-${question.id}`] ? "#666" : "#e8e4df" }}>
+                                  Question {question.number}
+                                </span>
+                                <span className="mono" style={{ fontSize: 10, color: question.confidence > 1 ? "#f59e0b" : "#666" }}>
+                                  {question.topic}
+                                </span>
+                              </div>
+                              <p style={{ fontSize: 12, color: "#888", lineHeight: 1.5, marginBottom: 6 }}>{question.preview}...</p>
+                              <button className="text-btn" onClick={() => setExpandedQuestion(expandedQuestion === question.id ? null : question.id)}>
+                                {expandedQuestion === question.id ? "Hide full question" : "Show full question"}
+                              </button>
+                            </div>
+                          </div>
                         </div>
-                        <p style={{ fontSize: 12, color: "#888", lineHeight: 1.5 }}>{question.preview}...</p>
+                        {expandedQuestion === question.id && (
+                          <div style={{ background: "#171717", borderRadius: 6, padding: "12px 14px", marginTop: 8 }}>
+                            <p style={{ fontSize: 12, color: "#b8b8b8", lineHeight: 1.7 }}>{question.text}</p>
+                          </div>
+                        )}
                       </div>
                     ))}
                   </div>

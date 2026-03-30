@@ -184,6 +184,12 @@ def extract_question_blocks(text: str) -> list[tuple[int, str]]:
     return blocks
 
 
+def clean_block_text(block: str) -> str:
+    text = block.replace("\u00ad", "")
+    text = re.sub(r"\s+", " ", text).strip()
+    return text
+
+
 def score_topic(block: str) -> tuple[str, int]:
     normalized = " ".join(block.lower().split())
     best_topic = "Mixed / Other"
@@ -212,13 +218,16 @@ def build_dataset() -> dict:
 
         for q_num, block in extract_question_blocks(text):
             topic, score = score_topic(block)
-            preview = " ".join(block.split())[:180]
+            cleaned = clean_block_text(block)
+            preview = cleaned[:180]
             questions.append(
                 {
+                    "id": f"{pdf_path.stem}-q{q_num}",
                     "number": q_num,
                     "topic": topic,
                     "confidence": score,
                     "preview": preview,
+                    "text": cleaned,
                 }
             )
             topic_counts[topic] += 1

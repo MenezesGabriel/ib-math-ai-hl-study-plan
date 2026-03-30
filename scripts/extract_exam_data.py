@@ -9,6 +9,7 @@ from pypdf import PdfReader
 
 
 PDF_DIR = Path("/Users/gabriel/Downloads/AIHL")
+MARKSCHEME_DIR = PDF_DIR / "mark scheme"
 OUT_PATH = Path("/Users/gabriel/Documents/Playground/ib-math-app/src/data/examArchive.json")
 
 TOPIC_RULES = [
@@ -190,6 +191,49 @@ def clean_block_text(block: str) -> str:
     return text
 
 
+def paper_key(meta: dict[str, str]) -> str:
+    return f"{meta['year']}-{meta['session']}-{meta['paper']}-{meta['tz']}"
+
+
+def extract_markscheme_question_blocks(text: str) -> list[tuple[int, str]]:
+    matches = list(re.finditer(r"(?m)^\s*(\d+)\.\s", text))
+    blocks: list[tuple[int, str]] = []
+    for index, match in enumerate(matches):
+        start = match.start()
+        end = matches[index + 1].start() if index + 1 < len(matches) else len(text)
+        q_num = int(match.group(1))
+        blocks.append((q_num, text[start:end].strip()))
+    return blocks
+
+
+def build_markscheme_map() -> dict[str, dict[int, dict[str, str]]]:
+    markscheme_map: dict[str, dict[int, dict[str, str]]] = {}
+
+    for pdf_path in sorted(MARKSCHEME_DIR.glob("*Mathematics_applications_and_interpretation_paper_*_HL_markscheme.pdf")):
+        meta = parse_filename(Path(pdf_path.stem.replace("_markscheme", "")))
+        reader = PdfReader(str(pdf_path))
+        pages = [page.extract_text() or "" for page in reader.pages]
+
+        start_index = 0
+        for index, page_text in enumerate(pages):
+            if re.search(r"(?m)^\s*1\.\s", page_text) and re.search(r"Total \[\d+ marks?\]", page_text):
+                start_index = index
+                break
+
+        text = "\n".join(pages[start_index:])
+        question_map: dict[int, dict[str, str]] = {}
+        for q_num, block in extract_markscheme_question_blocks(text):
+            cleaned = clean_block_text(block)
+            question_map[q_num] = {
+                "text": cleaned,
+                "preview": cleaned[:220],
+            }
+
+        markscheme_map[paper_key(meta)] = question_map
+
+    return markscheme_map
+
+
 def score_topic(block: str) -> tuple[str, int]:
     normalized = " ".join(block.lower().split())
     best_topic = "Mixed / Other"
@@ -208,9 +252,11 @@ def build_dataset() -> dict:
     global_topics = Counter()
     topic_presence = Counter()
     paper_types = Counter()
+    markscheme_map = build_markscheme_map()
 
     for pdf_path in sorted(PDF_DIR.glob("*Mathematics_applications_and_interpretation_paper_*_HL.pdf")):
         meta = parse_filename(pdf_path)
+        ms_questions = markscheme_map.get(paper_key(meta), {})
         reader = PdfReader(str(pdf_path))
         text = "\n".join((page.extract_text() or "") for page in reader.pages[2:])
         questions = []
@@ -228,6 +274,7 @@ def build_dataset() -> dict:
                     "confidence": score,
                     "preview": preview,
                     "text": cleaned,
+                    "markscheme": ms_questions.get(q_num),
                 }
             )
             topic_counts[topic] += 1
@@ -241,6 +288,7 @@ def build_dataset() -> dict:
                 "fileName": pdf_path.name,
                 "pageCount": len(reader.pages),
                 "questionCount": len(questions),
+                "hasMarkscheme": bool(ms_questions),
                 "topTopics": [topic for topic, _ in topic_counts.most_common(3)],
                 "questions": questions,
             }
@@ -282,6 +330,7 @@ def build_dataset() -> dict:
 
     return {
         "sourceFolder": str(PDF_DIR),
+        "markschemeFolder": str(MARKSCHEME_DIR),
         "paperCount": len(paper_rows),
         "years": years,
         "paperTypes": dict(sorted(paper_types.items())),

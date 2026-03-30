@@ -207,11 +207,106 @@ const patterns = [
   { pattern: "Normal distribution appears with other topics", detail: "Combined with chi-squared (P2 TZ1 Q3), binomial (P2 TZ2 Q2), or sums of normals (P1 TZ1 Q14).", icon: "🟡" },
 ];
 
+const topicStudyGuides = {
+  "Statistics & Probability": {
+    start: "Identify the distribution or test first, then write the parameters before touching the calculator.",
+    structure: [
+      "State the model or hypotheses clearly.",
+      "Substitute values into the correct distribution or test setup.",
+      "Report the probability, p-value, or interval with sensible accuracy.",
+      "Finish with a conclusion in context, not just a number.",
+    ],
+    mistakes: "Common misses are skipping hypotheses, mixing up tails, or giving calculator output without interpretation.",
+  },
+  "Calculus & Differential Equations": {
+    start: "Write the relationship you are differentiating or integrating before simplifying.",
+    structure: [
+      "Define variables and equations from the context.",
+      "Show each derivative, integral, or rearrangement step.",
+      "Use initial conditions or constraints at the correct point.",
+      "State the final value and what it means in the problem.",
+    ],
+    mistakes: "Most lost marks come from missing constants, weak algebra, or not linking the result back to the scenario.",
+  },
+  "Matrices & Markov Chains": {
+    start: "Set up the matrix correctly before raising powers or finding eigenvalues.",
+    structure: [
+      "Write the transition, adjacency, or transformation matrix clearly.",
+      "Show the key operation such as T^n, steady state, or characteristic equation.",
+      "Use calculator output only after the setup is visible.",
+      "Interpret long-term behaviour or the transformed result in words.",
+    ],
+    mistakes: "The usual trap is a wrong matrix orientation or giving an answer with no explanation of what the entries mean.",
+  },
+  "Vectors & 3D Geometry": {
+    start: "Translate the geometry into vector equations first, then solve from those.",
+    structure: [
+      "Write position or direction vectors explicitly.",
+      "Choose the correct tool: dot product, cross product, magnitude, or parametric form.",
+      "Show the substitution into the formula.",
+      "State the geometric meaning of the result such as angle, distance, or area.",
+    ],
+    mistakes: "Students often lose marks by skipping vector definitions or mixing scalar and vector notation.",
+  },
+  "Complex Numbers": {
+    start: "Decide whether the question is easiest in Cartesian or polar form before calculating.",
+    structure: [
+      "Rewrite the number in the most useful form.",
+      "Apply the transformation or theorem step by step.",
+      "Simplify carefully and keep track of modulus and argument.",
+      "Relate the answer back to the Argand diagram or model when needed.",
+    ],
+    mistakes: "A common issue is giving the right number form but not explaining the geometric transformation.",
+  },
+  "Graph Theory & Algorithms": {
+    start: "Identify the network task first: shortest path, MST, Chinese postman, Voronoi, or walks.",
+    structure: [
+      "State the relevant graph rule or algorithm.",
+      "Show the key edges, vertices, or matrix steps.",
+      "Compute the total or final network result.",
+      "Explain why the chosen path or structure is valid.",
+    ],
+    mistakes: "Marks are often lost by giving the final route without enough supporting steps.",
+  },
+  "Sequences, Series & Finance": {
+    start: "Write the sequence type or finance model first, then define the variables.",
+    structure: [
+      "Identify AP, GP, or the TVM setup.",
+      "Substitute into the correct formula or solver inputs.",
+      "Show the value being solved for.",
+      "Report the answer with units or financial meaning.",
+    ],
+    mistakes: "The big errors are mixing up term formulas with sum formulas or hiding the calculator setup.",
+  },
+  "Functions & Modelling": {
+    start: "State the function or model before finding anything from it.",
+    structure: [
+      "Write the model equation clearly.",
+      "Substitute the known information to find parameters.",
+      "Use graphs or regression only with enough supporting evidence.",
+      "Interpret the result in the context of the model.",
+    ],
+    mistakes: "Typical lost marks come from weak parameter setup or failing to comment on whether the model makes sense.",
+  },
+  "Trigonometry & Geometry": {
+    start: "Draw or read the diagram carefully and label the known sides, angles, or bearings.",
+    structure: [
+      "Choose the right rule: sine, cosine, area, or bounds.",
+      "Substitute carefully with the diagram values.",
+      "Show the calculator step when needed.",
+      "State the final angle, distance, area, or geometric conclusion clearly.",
+    ],
+    mistakes: "Many errors come from using the wrong rule or not checking whether the diagram information matches the formula.",
+  },
+};
+
 export default function StudyPlan() {
   const [activeTab, setActiveTab] = useState("overview");
   const [expandedTopic, setExpandedTopic] = useState(null);
   const [expandedQuestion, setExpandedQuestion] = useState(null);
   const [highlightedQuestion, setHighlightedQuestion] = useState(null);
+  const [expandedMarkscheme, setExpandedMarkscheme] = useState(null);
+  const [expandedGuide, setExpandedGuide] = useState(null);
   const [checkedItems, setCheckedItems] = useState(() => {
     if (typeof window === "undefined") {
       return {};
@@ -222,7 +317,7 @@ export default function StudyPlan() {
       return {};
     }
   });
-  const [selectedYear, setSelectedYear] = useState("all");
+  const [selectedSubject, setSelectedSubject] = useState("all");
 
   const toggleCheck = (key) => {
     setCheckedItems((prev) => ({ ...prev, [key]: !prev[key] }));
@@ -243,15 +338,32 @@ export default function StudyPlan() {
     }
 
     element.scrollIntoView({ behavior: "smooth", block: "center" });
-  }, [activeTab, expandedQuestion, selectedYear]);
+  }, [activeTab, expandedQuestion, selectedSubject]);
 
   const completedCount = Object.values(checkedItems).filter(Boolean).length;
   const totalTasks = weekPlan.reduce((acc, w) => acc + w.focus.length, 0);
   const archiveYears = examArchive.years.map((item) => item.year);
-  const filteredPapers =
-    selectedYear === "all"
-      ? examArchive.papers
-      : examArchive.papers.filter((paper) => paper.year === selectedYear);
+  const archiveSubjects = examArchive.hotspotTopics.map((item) => item.topic);
+  const papersWithPrimarySubject = examArchive.papers.map((paper) => ({
+    ...paper,
+    primarySubject: paper.topTopics.find((topic) => topic !== "Mixed / Other") || "Mixed / Other",
+  }));
+  const visiblePapers =
+    selectedSubject === "all"
+      ? papersWithPrimarySubject
+      : papersWithPrimarySubject.filter((paper) => paper.primarySubject === selectedSubject);
+  const groupedPapers = visiblePapers.reduce((acc, paper) => {
+    const key = paper.primarySubject;
+    if (!acc[key]) {
+      acc[key] = [];
+    }
+    acc[key].push(paper);
+    return acc;
+  }, {});
+  const orderedSubjects =
+    selectedSubject === "all"
+      ? archiveSubjects.filter((topic) => groupedPapers[topic]?.length)
+      : [selectedSubject];
   const totalArchiveQuestions = examArchive.papers.reduce((acc, paper) => acc + paper.questionCount, 0);
   const totalSubtopics = topicData.reduce((acc, topic) => acc + topic.subtopics.length, 0);
   const completedTopics = topicData.filter((topic) => checkedItems[`topic-${topic.id}`]).length;
@@ -288,7 +400,7 @@ export default function StudyPlan() {
       return;
     }
 
-    setSelectedYear(targetPaper.year);
+    setSelectedSubject("all");
     setActiveTab("archive");
     setExpandedQuestion(targetQuestion.id);
     setHighlightedQuestion(targetQuestion.id);
@@ -629,21 +741,28 @@ export default function StudyPlan() {
             </div>
 
             <div style={{ marginBottom: 16 }}>
-              <div className="mono" style={{ fontSize: 11, color: "#888", marginBottom: 10 }}>FILTER PAPERS</div>
+              <div className="mono" style={{ fontSize: 11, color: "#888", marginBottom: 10 }}>BROWSE BY SUBJECT</div>
               <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
-                <button className={`filter-btn ${selectedYear === "all" ? "active" : ""}`} onClick={() => setSelectedYear("all")}>
-                  All Years
+                <button className={`filter-btn ${selectedSubject === "all" ? "active" : ""}`} onClick={() => setSelectedSubject("all")}>
+                  All Subjects
                 </button>
-                {archiveYears.map((year) => (
-                  <button key={year} className={`filter-btn ${selectedYear === year ? "active" : ""}`} onClick={() => setSelectedYear(year)}>
-                    {year}
+                {archiveSubjects.map((subject) => (
+                  <button key={subject} className={`filter-btn ${selectedSubject === subject ? "active" : ""}`} onClick={() => setSelectedSubject(subject)}>
+                    {subject}
                   </button>
                 ))}
               </div>
             </div>
 
             <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-              {filteredPapers.map((paper) => (
+              {orderedSubjects.map((subject) => (
+                <div key={subject}>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", marginBottom: 10 }}>
+                    <h3 style={{ fontSize: 18, fontWeight: 600 }}>{subject}</h3>
+                    <span className="mono" style={{ fontSize: 11, color: "#666" }}>{groupedPapers[subject]?.length || 0} papers</span>
+                  </div>
+                  <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+                    {(groupedPapers[subject] || []).map((paper) => (
                 <div key={paper.fileName} className="week-card" style={{ marginBottom: 0 }}>
                   <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 12, marginBottom: 10 }}>
                     <div>
@@ -688,9 +807,21 @@ export default function StudyPlan() {
                                 </span>
                               </div>
                               <p style={{ fontSize: 12, color: "#888", lineHeight: 1.5, marginBottom: 6 }}>{question.preview}...</p>
-                              <button className="text-btn" onClick={() => setExpandedQuestion(expandedQuestion === question.id ? null : question.id)}>
-                                {expandedQuestion === question.id ? "Hide full question" : "Show full question"}
-                              </button>
+                              <div style={{ display: "flex", gap: 14, flexWrap: "wrap" }}>
+                                <button className="text-btn" onClick={() => setExpandedQuestion(expandedQuestion === question.id ? null : question.id)}>
+                                  {expandedQuestion === question.id ? "Hide full question" : "Show full question"}
+                                </button>
+                                {question.markscheme && (
+                                  <button className="text-btn" onClick={() => setExpandedMarkscheme(expandedMarkscheme === question.id ? null : question.id)}>
+                                    {expandedMarkscheme === question.id ? "Hide markscheme" : "Show markscheme"}
+                                  </button>
+                                )}
+                                {topicStudyGuides[question.topic] && (
+                                  <button className="text-btn" onClick={() => setExpandedGuide(expandedGuide === question.id ? null : question.id)}>
+                                    {expandedGuide === question.id ? "Hide how to answer" : "How to answer"}
+                                  </button>
+                                )}
+                              </div>
                             </div>
                           </div>
                         </div>
@@ -699,7 +830,35 @@ export default function StudyPlan() {
                             <p style={{ fontSize: 12, color: "#b8b8b8", lineHeight: 1.7 }}>{question.text}</p>
                           </div>
                         )}
+                        {expandedMarkscheme === question.id && question.markscheme && (
+                          <div style={{ background: "#131915", borderRadius: 6, padding: "12px 14px", marginTop: 8, borderLeft: "3px solid #22c55e" }}>
+                            <div className="mono" style={{ fontSize: 10, color: "#7dd3a6", marginBottom: 8, letterSpacing: 1 }}>MARKSCHEME</div>
+                            <p style={{ fontSize: 12, color: "#c3d6c8", lineHeight: 1.7 }}>{question.markscheme.text}</p>
+                          </div>
+                        )}
+                        {expandedGuide === question.id && topicStudyGuides[question.topic] && (
+                          <div style={{ background: "#181410", borderRadius: 6, padding: "12px 14px", marginTop: 8, borderLeft: "3px solid #f59e0b" }}>
+                            <div className="mono" style={{ fontSize: 10, color: "#fbbf24", marginBottom: 8, letterSpacing: 1 }}>HOW TO ANSWER</div>
+                            <p style={{ fontSize: 12, color: "#d8c9b8", lineHeight: 1.7, marginBottom: 10 }}>
+                              {topicStudyGuides[question.topic].start}
+                            </p>
+                            <div style={{ display: "flex", flexDirection: "column", gap: 6, marginBottom: 10 }}>
+                              {topicStudyGuides[question.topic].structure.map((step) => (
+                                <div key={step} style={{ display: "flex", gap: 8, alignItems: "flex-start" }}>
+                                  <span style={{ color: "#f59e0b", fontSize: 12 }}>•</span>
+                                  <span style={{ fontSize: 12, color: "#d8c9b8", lineHeight: 1.6 }}>{step}</span>
+                                </div>
+                              ))}
+                            </div>
+                            <p style={{ fontSize: 12, color: "#bda88d", lineHeight: 1.6 }}>
+                              <strong>Watch out:</strong> {topicStudyGuides[question.topic].mistakes}
+                            </p>
+                          </div>
+                        )}
                       </div>
+                    ))}
+                  </div>
+                </div>
                     ))}
                   </div>
                 </div>
